@@ -1,0 +1,15 @@
+Procedencia y alcance de la versión de revisión
+
+Personaje. Se utilizó memen_agent.png, entregado como identidad aprobada por el usuario. El paquete contiene secuencias locales de este personaje y las curvas adaptadas necesarias para reproducirlas. El directorio assets no contiene modelos humanos de terceros.
+
+Three.js. Se descargaron los dos ejemplos oficiales y la licencia MIT en referencias y licencias. Del primero se tomó el control independiente de la intensidad facial, del segundo, las transiciones ponderadas y la distinción entre gesto puntual y postura base. El renderizador para este retrato implementa esos principios sobre sus propios fotogramas. Face Cap se acredita en el ejemplo, pero allí no se documenta un permiso suficiente para redistribuir ese rostro. El segundo ejemplo identifica el robot de Quaternius como CC0. Ambos modelos quedaron fuera del paquete.
+
+Mixamo. La FAQ de Adobe permite incorporar personajes y animaciones en productos terminados y describe su autorig para cuerpos humanoides completos. El rostro aprobado es un retrato de busto. El modelo 3D alternativo disponible en la entrega anterior tenía otra identidad. No se descargaron ni redistribuyeron FBX de Mixamo. https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+
+Movimiento de personas reales. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. Se tomó la prueba 19_08, conversación entre dos sujetos, participante B. El material original es una captura a 120 Hz. Se filtraron y limitaron cuatro señales de tronco, cuello y brazos para apoyar el movimiento de hombros y cuello del busto. Las claves corporales se aplican a un modelo de movimiento de retrato, sin retargeting esquelético de cuerpo completo. Carnegie Mellon permite incorporar datos en productos comerciales y prohíbe su reventa directa. El ZIP incluye el control adaptado y el extractor. El AMC bruto sigue en la fuente. https://mocap.cs.cmu.edu/ · https://mocap.cs.cmu.edu/subjects/19/19_08.amc
+SHA-256 del AMC utilizado: 313DA39FB626B016CEE7725DB86796BEAA58F31D8894F9EAC9D043D05EC8C5B7
+
+LivePortrait. Se utilizaron localmente los pesos de LivePortrait convertidos a ONNX, ya presentes en la estación. La ficha original identifica MIT. La distribución de conversiones no publica una ficha de licencia independiente. Los pesos y los detectores InsightFace quedan fuera del paquete entregado. No se utilizó detección de identidad. La aplicación reproduce únicamente los resultados renderizados.
+https://huggingface.co/KlingTeam/LivePortrait · https://huggingface.co/facefusion/models-3.0.0 · https://github.com/KlingAIResearch/LivePortrait/blob/main/LICENSE
+
+Alternativa de secuencias filmadas. La captura utilizada proporciona postura medible, no metraje fotorrealista de este personaje. Un video de otra persona sustituiría su identidad. Si en la evaluación humana hiciera falta mayor naturalidad, sería posible usar clips autorizados del mismo intérprete, con permiso para la apariencia y el uso previsto, cámara, vestuario y luz constantes, y entrada y salida en neutral. No se ha recibido una grabación de ese tipo.

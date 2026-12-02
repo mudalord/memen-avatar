@@ -1,0 +1,14 @@
+name: memen_avatar
+description: Retrato interactivo silencioso del piloto de Memen Studio.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  web: 1.1.2
+  webview_flutter: 4.14.1
+flutter:
+  assets:
+    - assets/
