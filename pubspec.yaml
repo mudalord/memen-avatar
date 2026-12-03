@@ -1,6 +1,6 @@
 name: memen_avatar
 description: Personaje articulado local para el piloto de Memen Studio.
-version: 0.1.0
+version: 0.2.0
 publish_to: none
 environment:
   sdk: '>=3.6.0 <4.0.0'

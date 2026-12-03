@@ -31,6 +31,13 @@ class MemenAvatarState extends State<MemenAvatar>{
     }).toJS;
     web.window.addEventListener('message',handler);
   }
+  /// Applies the current conversation mode to the renderer. The optional
+  /// argument preserves the controller API used by older FlutterFlow builds.
+  void setMode([String? mode]) {
+    if (ready) {
+      command('setMode', mode ?? widget.mode);
+    }
+  }
   void say(String text){if(ready){command('say',text);}else{widget.onEvent('error:El personaje aún está cargando.');}}
   void stopVoice()=>command('stopVoice');
   @override

@@ -1,53 +1,66 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agente de Memen · retrato interactivo</title>
-<style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#04162b;color:white;font:16px system-ui}main{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column}canvas{width:100%;height:100%;object-fit:contain;min-height:0}section{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;padding:5px}button,input{border:1px solid #5999be;border-radius:6px;background:#10263e;color:white;padding:6px}button:focus{outline:2px solid #61ceff}section[hidden],button[hidden]{display:none}#unlock{position:absolute;bottom:4px}</style>
-<main><canvas width="512" height="512" aria-label="Retrato interactivo del agente"></canvas><section hidden><input aria-label="Texto para escuchar" value="Hola, soy tu agente de Memen Studio. Cuéntame tu idea."></section><button id="unlock" hidden>Activar voz</button></main>
-<script src="frames.js"></script><script>
-const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false}),images={},weights={};
-const labels={esperando:'Esperando',atencion:'Escribiendo el cliente',escucha:'Escuchando',analizando:'Analizando',redactando:'Redactando',hablando:'Hablar',finalizando:'Finalizando'};
-let mode='esperando',audio,source,phonemes=[],started=0,generation=0,voicePromise,previous=performance.now(),nextBlink=previous+1700,active=true;
-function notify(msg){const bridge=window.MemenEvent;if(typeof bridge==='function')bridge(msg);else if(bridge?.postMessage)bridge.postMessage(msg);else if(parent!==window)parent.postMessage('memenAvatar/'+msg,location.origin);}
-window.setMode=m=>{if(Object.hasOwn(labels,m))mode=m;};
-window.stopVoice=()=>{generation++;if(source){source.onended=null;source.stop();source.disconnect();source=null;}phonemes=[];notify('quiet');};
-function viseme(id){const s=id.replace(/[ˈˌː]/g,'');
- if(/^[pbm]$/.test(s))return 'neutral';if(/^[fvβ]$/.test(s))return 'FF';
- if(/[sʃzθ]/.test(s))return 'SS';if(/[tðdnɲlɾrɡkx]/.test(s))return 'DD';
- if(/[uUw]/.test(s))return 'U';if(/[oOɔ]/.test(s))return 'O';if(/[eEɛ]/.test(s))return 'E';if(/[iIj]/.test(s))return 'I';if(/[aAɑ]/.test(s))return 'aa';return 'neutral';}
-function loadScript(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.onload=resolve;s.onerror=()=>reject(Error('No se pudo abrir '+src));s.src=src;document.head.append(s);});}
-async function loadVoice(){await loadScript('voice-data.js');await loadScript('espeak.js');
- const packed=Uint8Array.from(atob(window.voiceData),c=>c.charCodeAt(0));
- const bin=await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
- const m=await window.memenInitSpeech({getPreloadedPackage:()=>bin});const v=new m.eSpeakNGWorker();if(v.set_voice('es-419')!==0)throw Error('Voz española no disponible');v.set_rate(158);return v;}
-window.say=async text=>{if(!text?.trim())return;window.stopVoice();const token=generation;
- try{audio??=new AudioContext();if(audio.state!=='running'){const unlock=document.querySelector('#unlock');unlock.hidden=false;unlock.onclick=()=>audio.resume();await audio.resume();unlock.hidden=true;}
- const engine=await(voicePromise??=loadVoice());if(token!==generation)return;
- const chunks=[],events=[];let length=0;engine.synthesize(text,(pcm,ev)=>{chunks.push(pcm);length+=pcm.length;for(const p of ev)if(p.type==='phoneme')events.push({t:p.audio_position/1000,pose:viseme(p.id||'')});return false;});
- if(!length||!events.length)throw Error('La voz no entregó audio y fonemas.');
- const buffer=audio.createBuffer(1,length,engine.samplerate),samples=buffer.getChannelData(0);let i=0;for(const chunk of chunks)for(const s of chunk)samples[i++]=s/32768;
- source=audio.createBufferSource();source.buffer=buffer;source.connect(audio.destination);
- phonemes=events;started=audio.currentTime;source.onended=()=>{if(token===generation){source.disconnect();source=null;phonemes=[];notify('quiet');}};source.start(started);notify('speaking');
- }catch(e){notify('error:'+e.message);}};
-function frame(t){
- const dt=Math.min(120,Math.max(1,t-previous));previous=t;
- const wave=(1-Math.cos(t/940))/2;let requested={};
- if(source){const pos=audio.currentTime-started;while(phonemes.length>1&&phonemes[1].t<=pos+.018)phonemes.shift();
- if(phonemes[0]?.t<=pos+.018)requested[phonemes[0].pose]=.95;
- }else{
- const state={esperando:'breath',escucha:'listen',atencion:'attention',analizando:'think',redactando:'write',finalizando:'finish'}[mode]||'breath';
- requested[state]=state==='breath'?wave:.57+.38*wave;
- if(t>=nextBlink){const delta=t-nextBlink;if(delta>250)nextBlink=t+2700+Math.random()*2300;
- else{const b=Math.sin(delta*Math.PI/250);requested[state]*=1-b;requested.blink=b;}}
- }
- const rate=1-Math.exp(-dt/(source?31:55));let sum=0;
- for(const key of Object.keys(images)){if(key==='neutral')continue;weights[key]=Math.max(0,(weights[key]||0)+rate*((requested[key]||0)-(weights[key]||0)));sum+=weights[key];}
- let total=Math.max(.001,1-sum);ctx.globalAlpha=1;ctx.drawImage(images.neutral,0,0);
- for(const [k,w] of Object.entries(weights)){if(w<.002)continue;total+=w;ctx.globalAlpha=w/total;ctx.drawImage(images[k],0,0);}
- ctx.globalAlpha=1;if(active)requestAnimationFrame(frame);
-}
-window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent||typeof e.data!=='string')return;try{const [cmd,arg]=JSON.parse(e.data);if(['setMode','say','stopVoice'].includes(cmd))window[cmd](arg);}catch{}});
-window.addEventListener('pagehide',()=>{active=false;window.stopVoice();audio?.close();});
-Promise.all(Object.entries(window.memenFrames).map(async([name,url])=>{const img=new Image();img.src=url;await img.decode();images[name]=img;})).then(()=>{
- if(location.hash==='#demo'){let bar=document.querySelector('section');bar.hidden=false;
- for(const [m,label] of Object.entries(labels)){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{if(m==='hablando')window.say(bar.querySelector('input').value);else{window.stopVoice();setMode(m);}};bar.append(b);}}
- requestAnimationFrame(frame);notify('ready');
-}).catch(e=>notify('error:'+e.message));
-</script></html>
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agente de Memen Studio</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #081c30; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; color: #dcecff; background: #081c30; font: 14px system-ui, sans-serif; text-align: center; }
+  #fallback[hidden] { display: none; }
+</style>
+<canvas aria-label="Personaje articulado de Memen Studio"></canvas>
+<div id="fallback" hidden>El renderizador 3D no está disponible en este dispositivo.</div>
+<script>
+  function notify(message) {
+    if (window.MemenEvent?.postMessage) window.MemenEvent.postMessage(message);
+    else if (parent !== window) parent.postMessage('memenAvatar/' + message, location.origin);
+  }
+  window.addEventListener('error', event => {
+    document.querySelector('#fallback').hidden = false;
+    notify('error:' + (event.message || 'No se pudo iniciar el avatar 3D'));
+  });
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== parent || typeof event.data !== 'string') return;
+    try {
+      const [command, argument] = JSON.parse(event.data);
+      if (['setMode', 'stopVoice'].includes(command)) window[command]?.(argument);
+      // Voice is intentionally disabled in this release. The avatar is
+      // visual-only, so no speech or lip-sync resource is loaded.
+      if (command === 'say') notify('voice-disabled');
+    } catch (_) {}
+  });
+</script>
+<script src="model.js"></script>
+<script src="scene.bundle.js"></script>
+<script>
+  // The GLB contains real skeletal clips for these conversation states.
+  // `comprension` is an app-level state and reuses the calm finalizing clip;
+  // unknown values safely fall back to the neutral idle clip.
+  const sceneSetMode = window.setMode;
+  const modeMap = {
+    comprension: 'finalizando',
+    hablando: 'finalizando',
+    esperando: 'esperando',
+    atencion: 'atencion',
+    escucha: 'escucha',
+    analizando: 'analizando',
+    redactando: 'redactando',
+    finalizando: 'finalizando',
+  };
+  window.setMode = mode => sceneSetMode(modeMap[mode] || 'esperando');
+  // Do not initialize the local speech engine. `startScene` still receives a
+  // callback for API compatibility, but every voice request is rejected.
+  window.startScene(window.memenModel, async () => {
+    throw new Error('La voz está desactivada temporalmente.');
+  }).catch(error => {
+    document.querySelector('#fallback').hidden = false;
+    notify('error:' + error.message);
+  });
+  window.memenModel = null;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) window.stopVoice?.();
+  });
+</script>
+</html>
