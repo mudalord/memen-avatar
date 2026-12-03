@@ -1,98 +1,118 @@
-// Local silent portrait player. Times are milliseconds on one monotonic clock.
-const settings = {blinkInterval:[3000,7000],blinkDuration:[100,250],transition:[600,1200],
-  breathCycle:[3800,5800],nodCooldown:18000,smileCooldown:20000};
-const range=([lo,hi])=>lo+Math.random()*(hi-lo);
-const smooth=x=>(x=Math.min(1,Math.max(0,x)),x*x*(3-2*x));
-const poses={atencion:'attention',escucha:'listen',analizando:'think',redactando:'write',finalizando:'finish'};
-const tracks=['attention','listen','nod','think','write','finish','breath','blink'];
-const canvas=document.querySelector('canvas'), context=canvas.getContext('2d',{alpha:false});
-const portrait=document.createElement('canvas'); portrait.width=portrait.height=512;
-const buffer=portrait.getContext('2d',{alpha:false}), images={};
-let mode='esperando',transitionStart=0,transitionDuration=900,from={},goal={};
-let blinkStart=0,blinkDuration=180,breathStart=0,breathDuration=4500,nodStart=-Infinity,lastSmile=-Infinity;
-function notify(msg){
- const bridge=window.MemenEvent;
- if(typeof bridge==='function')bridge(msg); else if(bridge?.postMessage)bridge.postMessage(msg);
- else if(parent!==window)parent.postMessage('memenAvatar/'+msg,location.origin);
-}
-function amounts(t){
- const elapsed=t-transitionStart, blend=smooth(elapsed/transitionDuration);
- // Hold for the recognition beat, then release even if the backend stays in that state.
- const release=1-smooth((elapsed-transitionDuration-950)/transitionDuration);
- return Object.fromEntries(tracks.map(k=>[k,(from[k]||0)*(1-blend)+(goal[k]||0)*blend*release]));
-}
-window.setMode=function(next){
- if(next===mode || (next!=='esperando' && !poses[next] && next!=='comprension'))return;
- const t=performance.now();from=amounts(t);mode=next;
- postureOffset=Math.floor(Math.random()*Math.max(1,capturedPosture.length-48));transitionStart=t;transitionDuration=range(settings.transition);goal={};
- if(poses[next] && (next!=='finalizando'||t-lastSmile>=settings.smileCooldown)){
-   goal[poses[next]]=1;if(next==='finalizando')lastSmile=t;
- }
- if(next==='comprension' && t-nodStart>=settings.nodCooldown)nodStart=t;
+// The approved portrait is rendered as a single surface. All times are milliseconds.
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d', {alpha:false});
+const images = new Map();
+const random = (a,b) => a + Math.random()*(b-a);
+const clamp = x => Math.max(0, Math.min(1,x));
+const smooth = x => { x=clamp(x); return x*x*(3-2*x); };
+const modes = {
+  esperando:['breath',.45], atencion:['attention',.65], escucha:['listen',.75],
+  analizando:['think',.8], redactando:['write',.6], comprension:['nod',.92],
+  resultados:['finish',.75], finalizando:['finish',.65], error:['think',.38]
 };
-window.addEventListener('message',e=>{
- if(e.origin!==location.origin || e.source!==parent || typeof e.data!=='string')return;
- try{const [command,value]=JSON.parse(e.data);if(command==='setMode')window.setMode(value);}catch{}
+let mode='esperando', track='breath', strength=0, visible=true, inView=true, ready=false;
+let raf=0, last=0, clock=0, interval=1000/30, frameCost=0, nextBlink=random(3000,7000);
+let blinkStart=-1000, nextLook=0, look=0, targetLook=0, nextPose=0, tilt=0, targetTilt=0;
+let breathPhase=0, breathPeriod=4800, onset=0, postureStart=0, postureIndex=0;
+let nextSmile=random(14000,26000), smileUntil=0;
+function notify(msg) {
+  if (window.MemenEvent?.postMessage) window.MemenEvent.postMessage(msg);
+  else if (parent!==window) parent.postMessage('memenAvatar/'+msg,location.origin);
+}
+window.setMode = value => {
+  if (Object.hasOwn(modes,value) && value!==mode) {
+    mode=value; onset=clock; nextPose=clock; nextLook=clock;
+  }
+};
+function schedule() {
+  cancelAnimationFrame(raf);
+  last=0;
+  if (ready && visible && inView && !document.hidden) raf=requestAnimationFrame(render);
+}
+window.setVisible = value => { visible=value===true; schedule(); };
+window.addEventListener('message', e=>{
+  if(e.origin!==location.origin || e.source!==parent || typeof e.data!=='string') return;
+  try {
+    const [command,value]=JSON.parse(e.data);
+    if(command==='setMode') window.setMode(value);
+    if(command==='setVisible') window.setVisible(value);
+  } catch {}
 });
-function drawTrack(key,value,opacity=1){
- const n=Math.min(6,Math.max(0,value*6)),lo=Math.floor(n),hi=Math.ceil(n);
- const lower=lo?images[key+lo]:images.neutral,upper=hi?images[key+hi]:images.neutral;
- // Interpolate between neighboring reconstructed frames.
- buffer.globalAlpha=opacity;buffer.drawImage(lower,0,0);
- if(hi!==lo){buffer.globalAlpha=opacity*(n-lo);buffer.drawImage(upper,0,0);}
- buffer.globalAlpha=1;
+document.addEventListener('visibilitychange',schedule);
+if ('IntersectionObserver' in window) new IntersectionObserver(entries=>{
+  inView=entries[0].isIntersecting; schedule();
+}).observe(canvas);
+function render(t) {
+  raf=requestAnimationFrame(render);
+  const elapsed=last?t-last:interval;
+  if(elapsed+1<interval) return;
+  const start=performance.now(), dt=Math.min(80,elapsed);
+  last=t; clock+=dt;
+  const easing=1-Math.exp(-dt/330);
+  if(clock>=nextLook) {
+    targetLook=mode==='analizando'?random(.45,.95):random(-.55,.55);
+    nextLook=clock+random(1200,3400);
+  }
+  if(clock>=nextPose) {
+    targetTilt=(Math.random()<.5?-1:1)*random(1,mode==='esperando'?2:4);
+    nextPose=clock+random(2200,5200);
+    postureStart=clock;
+    postureIndex=Math.floor(random(0,capturedPosture.length-65));
+  }
+  if(clock>=nextBlink) {blinkStart=clock; nextBlink=clock+random(3000,7000);}
+  if(clock>=nextSmile) {smileUntil=clock+1800; nextSmile=clock+random(18000,36000);}
+  look+=(targetLook-look)*(1-Math.exp(-dt/180)); tilt+=(targetTilt-tilt)*easing;
+  breathPhase+=dt/breathPeriod;
+  if(breathPhase>=1){breathPhase%=1; breathPeriod=random(3800,5700);}
+  const lift=(1-Math.cos(2*Math.PI*breathPhase))/2;
+  let [desired,level]=modes[mode];
+  if(mode==='esperando' && clock<smileUntil) {desired='finish';level=.35;}
+  if(mode==='comprension') level*=Math.sin(Math.PI*clamp((clock-onset)/1250));
+  if(mode==='escucha' && (clock-postureStart)<900) level*=.72+.28*Math.sin(Math.PI*(clock-postureStart)/900);
+  if(desired==='breath') level*=lift;
+  // Return through neutral when changing expression so faces never overlap.
+  strength+=((track===desired?level:0)-strength)*easing;
+  if(track!==desired && strength<.075){track=desired;strength=0;}
+  const index=Math.round(strength*6), pose=images.get(index?track+index:'neutral');
+  const blinkAge=clock-blinkStart, blink=blinkAge<190?Math.sin(Math.PI*blinkAge/190):0;
+  const lid=Math.round(6*Math.max(0,blink));
+  const lidImage=lid?images.get('blink'+lid):null;
+  const p=(clock-postureStart)/100, k=postureIndex+Math.floor(p);
+  const sample=capturedPosture[k], next=capturedPosture[k+1];
+  const shoulder=(sample[2]+(next[2]-sample[2])*smooth(p%1)-capturedPosture[postureIndex][2])* .36;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.drawImage(pose,0,0);
+  // Small displacements taper to zero at anatomical boundaries. The scanlines
+  // sample each region once. Eyelids use the original artist-rendered frames.
+  const step=interval>40?4:2;
+  for(let y=28;y<500;y+=step){
+    const head=smooth((y-28)/54)*(1-smooth((y-287)/68));
+    const chest=smooth((y-302)/92)*(1-smooth((y-450)/50));
+    const eyes=Math.exp(-Math.pow((y-190)/7,2));
+    const brow=Math.exp(-Math.pow((y-174)/9,2));
+    const mouth=Math.exp(-Math.pow((y-252)/11,2));
+    const angle=tilt*Math.PI/180*head;
+    ctx.setTransform(Math.cos(angle),Math.sin(angle),-Math.sin(angle),Math.cos(angle),
+      256-256*Math.cos(angle)+287*Math.sin(angle)+look*eyes*.8,
+      287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
+        brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
+        mouth*(track==='finish'?-.35:.12)*strength);
+    ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
+    if(lidImage && y>=177 && y<203) {
+      ctx.drawImage(lidImage,180,y,152,step,180,y,152,step+.55);
+    }
+  }
+  ctx.resetTransform();
+  frameCost=.94*frameCost+.06*(performance.now()-start);
+  if(frameCost>18 || elapsed>55) interval=50;
+  else if(frameCost<10 && elapsed<54) interval=1000/30;
 }
-let request=0,lastDraw=-Infinity;
-// Track relative motion from the recorded conversation. Resample a different
-// continuous excerpt per interaction and ease it back to rest at both ends.
-let postureOffset=0;
-function posture(t){
- const age=t-transitionStart;
- if(mode==='esperando'||age<0||age>=4600)return [0,0,0,0];
- const pos=postureOffset+age/100,i=Math.floor(pos),f=smooth(pos-i);
- const weight=smooth(age/1100)*smooth((4600-age)/1100);
- return capturedPosture[i].map((v,k)=>
-   (v+(capturedPosture[i+1][k]-v)*f-capturedPosture[postureOffset][k])*weight);
-}
-function render(t){
- if(t-lastDraw<32){request=requestAnimationFrame(render);return;}lastDraw=t;
- const [torso,neck,left,right]=posture(t);
- const levels=amounts(t), nodAge=t-nodStart;
- levels.listen=Math.min(1,levels.listen+Math.max(0,neck)*.17);
- if(nodAge>=0 && nodAge<1200) levels.nod=nodAge<490?smooth(nodAge/490):1-smooth((nodAge-490)/710);
- if(t>=breathStart+breathDuration){breathStart=t;breathDuration=range(settings.breathCycle);}
- const phase=(t-breathStart)/breathDuration;
- const lift=phase<.42?smooth(phase/.42):1-smooth((phase-.42)/.58);
- drawTrack('breath',lift*.75);
- // Layer the fading expression under the arriving one. Nods have priority.
- for(const key of Object.keys(poses).map(k=>poses[k]).concat('nod')){
-   if(levels[key]>.002)drawTrack(key,levels[key],Math.min(1,levels[key]*2));
- }
- if(t>=blinkStart+blinkDuration){blinkStart+=range(settings.blinkInterval);if(blinkStart<t)blinkStart=t+range(settings.blinkInterval);blinkDuration=range(settings.blinkDuration);}
- if(t>=blinkStart){const p=(t-blinkStart)/blinkDuration;
-   const closure=p<.39?smooth(p/.39):1-smooth((p-.39)/.61);
-   // Only eyelids are replaced during a blink; keep neck and shoulders on the current track.
-   buffer.save();buffer.beginPath();buffer.ellipse(256,190,102,39,0,0,Math.PI*2);buffer.clip();
-   drawTrack('blink',closure,Math.min(1,closure*2));buffer.restore();
- }
- // Chest excursion tapers continuously into the neck; head and background framing stay steady.
- context.drawImage(portrait,0,0);
- for(let y=310;y<512;y+=2){
-   const falloff=row=>smooth((row-310)/128)*smooth((512-row)/24);
-   const offset=row=>(-lift*1.65+(left+right)*.52)*falloff(row);
-   const shear=(torso*.004+(left-right)*.002)*falloff(y);
-   context.setTransform(1,shear,0,1,0,-256*shear);
-   const top=y+offset(y),bottom=y+2+offset(y+2);
-   context.drawImage(portrait,0,y,512,2,0,top,512,bottom-top+.2);
- }
- context.resetTransform();request=requestAnimationFrame(render);
-}
-function resume(){cancelAnimationFrame(request);const t=performance.now();
- blinkStart=t+range(settings.blinkInterval);breathStart=t;request=requestAnimationFrame(render);}
-async function start(){
- const files=['neutral',...tracks.flatMap(k=>Array.from({length:6},(_,i)=>k+(i+1)))];
- await Promise.all(files.map(async key=>{const image=new Image();image.src=key+'.webp';await image.decode();images[key]=image;}));
- resume();document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAnimationFrame(request);else resume();});
- notify('ready');
+async function start() {
+  const tracks=['attention','listen','nod','think','write','finish','breath','blink'];
+  const names=['neutral',...tracks.flatMap(k=>Array.from({length:6},(_,i)=>k+(i+1)))];
+  for(let i=0;i<names.length;i+=4) await Promise.all(names.slice(i,i+4).map(async name=>{
+    const image=new Image(); image.src=name+'.webp'; await image.decode(); images.set(name,image);
+  }));
+  ready=true; schedule(); notify('ready');
 }
 start().catch(e=>notify('error:'+e.message));
