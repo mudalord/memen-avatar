@@ -39,6 +39,9 @@
   // `comprension` is an app-level state and reuses the calm finalizing clip;
   // unknown values safely fall back to the neutral idle clip.
   const sceneSetMode = window.setMode;
+  // Keep the widget silent: the production agent currently reacts visually
+  // and does not synthesize voice or lip-sync audio.
+  window.say = () => notify('voice-disabled');
   const modeMap = {
     comprension: 'finalizando',
     hablando: 'finalizando',
