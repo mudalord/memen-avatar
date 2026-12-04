@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:visibility_detector/visibility_detector.dart';
@@ -15,6 +16,7 @@ class MemenAvatar extends StatefulWidget {
 class MemenAvatarState extends State<MemenAvatar> {
   late final WebViewController view;
   bool ready = false, visible = true;
+  String? _queuedText;
   final visibilityKey = UniqueKey();
   @override
   void initState() {
@@ -26,7 +28,7 @@ class MemenAvatarState extends State<MemenAvatar> {
   Future<void> _load() async {
     try {
       await view.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await view.setBackgroundColor(const Color(0xff081c30));
+      await view.setBackgroundColor(Colors.transparent);
       await view.addJavaScriptChannel(
         'MemenEvent',
         onMessageReceived: (m) {
@@ -35,14 +37,16 @@ class MemenAvatarState extends State<MemenAvatar> {
             ready = true;
             setMode();
             _visibility();
+            final queued = _queuedText;
+            _queuedText = null;
+            if (queued != null) presentTextChunk(queued);
           }
           widget.onEvent(m.message);
         },
       );
       await view.setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (r) =>
-              r.url.startsWith(
+          onNavigationRequest: (r) => r.url.startsWith(
                     'file:///android_asset/flutter_assets/packages/memen_avatar/assets/',
                   ) ||
                   r.url == 'about:blank'
@@ -65,6 +69,34 @@ class MemenAvatarState extends State<MemenAvatar> {
     if (ready) view.runJavaScript('window.setMode(${jsonEncode(widget.mode)})');
   }
 
+  /// Animates the portrait silently while a newly generated AI response appears.
+  void presentTextChunk(String chunk) {
+    final value = chunk.trim();
+    if (value.isEmpty) {
+      stopTextSpeech();
+      return;
+    }
+    if (!ready) {
+      _queuedText = value;
+      return;
+    }
+    unawaited(_runJavaScript('window.presentTextChunk(${jsonEncode(value)})'));
+  }
+
+  /// Stops the current silent lip movement and returns the mouth to neutral.
+  void stopTextSpeech() {
+    _queuedText = null;
+    if (ready) unawaited(_runJavaScript('window.stopTextSpeech()'));
+  }
+
+  Future<void> _runJavaScript(String script) async {
+    try {
+      await view.runJavaScript(script);
+    } catch (_) {
+      // The WebView may already be disposing while its route is closing.
+    }
+  }
+
   @override
   void didUpdateWidget(MemenAvatar old) {
     super.didUpdateWidget(old);
@@ -72,12 +104,21 @@ class MemenAvatarState extends State<MemenAvatar> {
   }
 
   @override
+  void dispose() {
+    stopTextSpeech();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => VisibilityDetector(
-    key: visibilityKey,
-    onVisibilityChanged: (info) {
-      visible = info.visibleFraction > 0;
-      _visibility();
-    },
-    child: WebViewWidget(controller: view),
-  );
+        key: visibilityKey,
+        onVisibilityChanged: (info) {
+          visible = info.visibleFraction > 0;
+          _visibility();
+        },
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: WebViewWidget(controller: view),
+        ),
+      );
 }

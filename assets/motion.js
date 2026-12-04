@@ -1,6 +1,6 @@
 // The approved portrait is rendered as a single surface. All times are milliseconds.
 const canvas = document.querySelector('canvas');
-const ctx = canvas.getContext('2d', {alpha:false});
+const ctx = canvas.getContext('2d', {alpha:true});
 const images = new Map();
 const random = (a,b) => a + Math.random()*(b-a);
 const clamp = x => Math.max(0, Math.min(1,x));
@@ -15,6 +15,70 @@ let raf=0, last=0, clock=0, interval=1000/30, frameCost=0, nextBlink=random(3000
 let blinkStart=-1000, nextLook=0, look=0, targetLook=0, nextPose=0, tilt=0, targetTilt=0;
 let breathPhase=0, breathPeriod=4800, onset=0, postureStart=0, postureIndex=0;
 let nextSmile=random(14000,26000), smileUntil=0;
+let speechFrames=[], speechStarted=0, speechFrameIndex=0;
+
+// The approved portrait artwork has a navy matte baked into the WebP frames.
+// Remove only the edge-connected navy region; all portrait RGB pixels remain intact.
+function transparentBackdrop(source) {
+  const layer=document.createElement('canvas');
+  layer.width=source.naturalWidth||source.width;
+  layer.height=source.naturalHeight||source.height;
+  const layerContext=layer.getContext('2d',{willReadFrequently:true});
+  layerContext.drawImage(source,0,0);
+  const frame=layerContext.getImageData(0,0,layer.width,layer.height);
+  const pixels=frame.data, width=layer.width, height=layer.height, count=width*height;
+  const visited=new Uint8Array(count), queue=new Int32Array(count);
+  const isMatte=index=>{
+    const p=index*4, r=pixels[p], g=pixels[p+1], b=pixels[p+2];
+    return r<=40 && g<=65 && b>=30 && b<=100 && b-r>=12 && g-r>=5;
+  };
+  let head=0, tail=0;
+  const seed=index=>{if(index>=0&&!visited[index]&&isMatte(index)){visited[index]=1;queue[tail++]=index;}};
+  for(let x=0;x<width;x++){seed(x);seed((height-1)*width+x);}
+  for(let y=0;y<height;y++){seed(y*width);seed(y*width+width-1);}
+  while(head<tail){
+    const index=queue[head++], x=index%width;
+    if(x>0)seed(index-1);
+    if(x<width-1)seed(index+1);
+    if(index>=width)seed(index-width);
+    if(index+width<count)seed(index+width);
+  }
+  for(let i=0;i<count;i++)if(visited[i])pixels[i*4+3]=0;
+  layerContext.putImageData(frame,0,0);
+  return layer;
+}
+
+function stopSpeech() {
+  speechFrames=[]; speechFrameIndex=0; speechStarted=clock;
+}
+
+function presentSpeech(text) {
+  stopSpeech();
+  const chars=Array.from(String(text||'').toLocaleLowerCase('es'));
+  if(!chars.length)return;
+  const frames=[{at:0,value:0}];
+  let elapsed=0;
+  const vowels={a:.96,e:.74,i:.52,o:.82,u:.62,á:.96,é:.74,í:.52,ó:.82,ú:.62};
+  for(const ch of chars){
+    if(elapsed>=26000)break;
+    if(/[,;:]/.test(ch)){elapsed+=170;frames.push({at:elapsed,value:0});continue;}
+    if(/[.!?…\n]/.test(ch)){elapsed+=310;frames.push({at:elapsed,value:0});continue;}
+    if(/\s/.test(ch)){elapsed+=42;frames.push({at:elapsed,value:0});continue;}
+    const duration=/[aeiouáéíóú]/.test(ch)?78:54;
+    const open=vowels[ch]??(/[bmp]/.test(ch)?.08:.27);
+    frames.push({at:elapsed+duration*.24,value:open});
+    frames.push({at:elapsed+duration*.72,value:open*.72});
+    elapsed+=duration;
+    frames.push({at:elapsed,value:0});
+  }
+  if(elapsed<=0)return;
+  speechFrames=frames;
+  speechStarted=clock;
+  speechFrameIndex=0;
+}
+
+window.presentTextChunk=presentSpeech;
+window.stopTextSpeech=stopSpeech;
 function notify(msg) {
   if (window.MemenEvent?.postMessage) window.MemenEvent.postMessage(msg);
   else if (parent!==window) parent.postMessage('memenAvatar/'+msg,location.origin);
@@ -29,16 +93,23 @@ function schedule() {
   last=0;
   if (ready && visible && inView && !document.hidden) raf=requestAnimationFrame(render);
 }
-window.setVisible = value => { visible=value===true; schedule(); };
+window.setVisible = value => {
+  visible=value===true;
+  if(!visible)stopSpeech();
+  schedule();
+};
 window.addEventListener('message', e=>{
   if(e.origin!==location.origin || e.source!==parent || typeof e.data!=='string') return;
   try {
     const [command,value]=JSON.parse(e.data);
     if(command==='setMode') window.setMode(value);
     if(command==='setVisible') window.setVisible(value);
+    if(command==='presentTextChunk') window.presentTextChunk(value);
+    if(command==='stopTextSpeech') window.stopTextSpeech();
   } catch {}
 });
-document.addEventListener('visibilitychange',schedule);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopSpeech();schedule();});
+window.addEventListener('pagehide',stopSpeech);
 if ('IntersectionObserver' in window) new IntersectionObserver(entries=>{
   inView=entries[0].isIntersecting; schedule();
 }).observe(canvas);
@@ -48,6 +119,13 @@ function render(t) {
   if(elapsed+1<interval) return;
   const start=performance.now(), dt=Math.min(80,elapsed);
   last=t; clock+=dt;
+  while(speechFrameIndex<speechFrames.length && speechFrames[speechFrameIndex].at<=clock-speechStarted)speechFrameIndex++;
+  let speech=0;
+  if(speechFrames.length&&speechFrameIndex>0){
+    const a=speechFrames[speechFrameIndex-1],b=speechFrames[speechFrameIndex];
+    if(b){const span=Math.max(1,b.at-a.at),p=clamp((clock-speechStarted-a.at)/span);speech=a.value+(b.value-a.value)*smooth(p);}
+    else stopSpeech();
+  }
   const easing=1-Math.exp(-dt/330);
   if(clock>=nextLook) {
     targetLook=mode==='analizando'?random(.45,.95):random(-.55,.55);
@@ -77,10 +155,12 @@ function render(t) {
   const blinkAge=clock-blinkStart, blink=blinkAge<190?Math.sin(Math.PI*blinkAge/190):0;
   const lid=Math.round(6*Math.max(0,blink));
   const lidImage=lid?images.get('blink'+lid):null;
+  let mouthTransform=null;
   const p=(clock-postureStart)/100, k=postureIndex+Math.floor(p);
   const sample=capturedPosture[k], next=capturedPosture[k+1];
   const shoulder=(sample[2]+(next[2]-sample[2])*smooth(p%1)-capturedPosture[postureIndex][2])* .36;
   ctx.setTransform(1,0,0,1,0,0);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(pose,0,0);
   // Small displacements taper to zero at anatomical boundaries. The scanlines
   // sample each region once. Eyelids use the original artist-rendered frames.
@@ -97,10 +177,21 @@ function render(t) {
       287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
         brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
         mouth*(track==='finish'?-.35:.12)*strength);
+    if(y<=252&&y+step>252)mouthTransform=ctx.getTransform();
     ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
     if(lidImage && y>=177 && y<203) {
       ctx.drawImage(lidImage,180,y,152,step,180,y,152,step+.55);
     }
+  }
+  if(speech>0.025&&mouthTransform){
+    ctx.setTransform(mouthTransform);
+    const open=Math.min(3.4,0.25+speech*3.15);
+    ctx.globalAlpha=Math.min(.72,.18+speech*.5);
+    ctx.fillStyle='#30171b';
+    ctx.beginPath();
+    ctx.ellipse(256,253,7.2,open,0,0,Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha=1;
   }
   ctx.resetTransform();
   frameCost=.94*frameCost+.06*(performance.now()-start);
@@ -111,7 +202,7 @@ async function start() {
   const tracks=['attention','listen','nod','think','write','finish','breath','blink'];
   const names=['neutral',...tracks.flatMap(k=>Array.from({length:6},(_,i)=>k+(i+1)))];
   for(let i=0;i<names.length;i+=4) await Promise.all(names.slice(i,i+4).map(async name=>{
-    const image=new Image(); image.src=name+'.webp'; await image.decode(); images.set(name,image);
+    const image=new Image(); image.src=name+'.webp'; await image.decode(); images.set(name,transparentBackdrop(image));
   }));
   ready=true; schedule(); notify('ready');
 }

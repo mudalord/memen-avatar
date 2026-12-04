@@ -20,12 +20,13 @@ class MemenAvatarState extends State<MemenAvatar> {
   web.HTMLIFrameElement? frame;
   late final JSFunction handler;
   bool ready = false, visible = true;
+  String? _queuedText;
   final visibilityKey = UniqueKey();
   String get origin => web.window.location.origin;
   void command(String name, [Object? arg]) => frame?.contentWindow?.postMessage(
-    jsonEncode([name, arg]).toJS,
-    origin.toJS,
-  );
+        jsonEncode([name, arg]).toJS,
+        origin.toJS,
+      );
   @override
   void initState() {
     super.initState();
@@ -33,8 +34,7 @@ class MemenAvatarState extends State<MemenAvatar> {
       if (!mounted ||
           event.origin != origin ||
           frame?.contentWindow == null ||
-          event.source != frame!.contentWindow)
-        return;
+          event.source != frame!.contentWindow) return;
       final data = event.data;
       if (data == null || !data.typeofEquals('string')) return;
       final s = (data as JSString).toDart;
@@ -44,6 +44,9 @@ class MemenAvatarState extends State<MemenAvatar> {
         ready = true;
         command('setVisible', visible);
         command('setMode', widget.mode);
+        final queued = _queuedText;
+        _queuedText = null;
+        if (queued != null) presentTextChunk(queued);
       }
       widget.onEvent(msg);
     }).toJS;
@@ -56,8 +59,29 @@ class MemenAvatarState extends State<MemenAvatar> {
     if (ready && old.mode != widget.mode) command('setMode', widget.mode);
   }
 
+  /// Animates the portrait silently while a newly generated AI response appears.
+  void presentTextChunk(String chunk) {
+    final value = chunk.trim();
+    if (value.isEmpty) {
+      stopTextSpeech();
+      return;
+    }
+    if (!ready) {
+      _queuedText = value;
+      return;
+    }
+    command('presentTextChunk', value);
+  }
+
+  /// Stops the current silent lip movement and returns the mouth to neutral.
+  void stopTextSpeech() {
+    _queuedText = null;
+    if (ready) command('stopTextSpeech');
+  }
+
   @override
   void dispose() {
+    stopTextSpeech();
     web.window.removeEventListener('message', handler);
     frame?.remove();
     super.dispose();
@@ -65,24 +89,24 @@ class MemenAvatarState extends State<MemenAvatar> {
 
   @override
   Widget build(BuildContext context) => VisibilityDetector(
-    key: visibilityKey,
-    onVisibilityChanged: (info) {
-      visible = info.visibleFraction > 0;
-      if (ready) command('setVisible', visible);
-    },
-    child: HtmlElementView.fromTagName(
-      tagName: 'iframe',
-      onElementCreated: (Object e) {
-        frame = e as web.HTMLIFrameElement;
-        frame!
-          ..style.border = '0'
-          ..style.width = '100%'
-          ..style.height = '100%'
-          ..setAttribute('allow', 'autoplay')
-          ..src = ui_web.assetManager.getAssetUrl(
-            'packages/memen_avatar/assets/index.html',
-          );
-      },
-    ),
-  );
+        key: visibilityKey,
+        onVisibilityChanged: (info) {
+          visible = info.visibleFraction > 0;
+          if (ready) command('setVisible', visible);
+        },
+        child: HtmlElementView.fromTagName(
+          tagName: 'iframe',
+          onElementCreated: (Object e) {
+            frame = e as web.HTMLIFrameElement;
+            frame!
+              ..style.border = '0'
+              ..style.width = '100%'
+              ..style.height = '100%'
+              ..setAttribute('allow', 'autoplay')
+              ..src = ui_web.assetManager.getAssetUrl(
+                'packages/memen_avatar/assets/index.html',
+              );
+          },
+        ),
+      );
 }
