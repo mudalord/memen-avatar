@@ -29,6 +29,9 @@ function transparentBackdrop(source) {
   const pixels=frame.data, width=layer.width, height=layer.height, count=width*height;
   const visited=new Uint8Array(count), queue=new Int32Array(count);
   const isMatte=index=>{
+    const x=(index%width)/width, y=Math.floor(index/width)/height;
+    // The navy shirt overlaps the matte's colors. Protect the torso silhouette.
+    if(y>=.66+.22*Math.abs(2*x-1)) return false;
     const p=index*4, r=pixels[p], g=pixels[p+1], b=pixels[p+2];
     return r<=40 && g<=65 && b>=30 && b<=100 && b-r>=12 && g-r>=5;
   };
