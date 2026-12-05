@@ -1,0 +1,15 @@
+name: memen_studio_dictation
+description: Android service visibility and microphone permission for dictation in Memen Studio.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: app.memen.studio.dictation
+        pluginClass: StudioDictationPlugin
