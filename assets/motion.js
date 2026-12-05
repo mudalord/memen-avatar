@@ -28,11 +28,39 @@ function transparentBackdrop(source) {
   const frame=layerContext.getImageData(0,0,layer.width,layer.height);
   const pixels=frame.data, width=layer.width, height=layer.height, count=width*height;
   const visited=new Uint8Array(count), queue=new Int32Array(count);
+  // The shirt and background share similar navy tones. Detect the visible
+  // shoulder edge near the expected silhouette before removing the matte.
+  const edgeGuide=[[0,425],[32,405],[75,384],[110,368],[145,352],
+    [156,341],[170,318],[342,318],[354,343],[365,352],[400,367],
+    [435,384],[480,404],[511,424]];
+  const shoulders=new Int32Array(width);
+  const light=(x,y)=>{
+    const p=(y*width+x)*4;
+    return pixels[p]+pixels[p+1]*2+pixels[p+2];
+  };
+  for(let x=0,segment=1;x<width;x++){
+    const scaled=x*511/Math.max(1,width-1);
+    while(segment<edgeGuide.length-1&&scaled>edgeGuide[segment][0])segment++;
+    const [x0,y0]=edgeGuide[segment-1], [x1,y1]=edgeGuide[segment];
+    const guide=Math.round((y0+(y1-y0)*(scaled-x0)/(x1-x0))*height/512);
+    let best=0, edge=guide;
+    if(scaled<170||scaled>342){
+      const radius=Math.max(3,Math.round(height*12/512));
+      for(let y=guide-radius;y<=guide+radius;y++){
+        const contrast=light(x,y+2)+light(x,y+1)-light(x,y-2)-light(x,y-3);
+        const score=contrast-2*Math.abs(y-guide);
+        if(score>best){best=score;edge=y;}
+      }
+    }
+    shoulders[x]=edge;
+  }
+  const silhouette=shoulders.map((edge,x)=>[shoulders[Math.max(0,x-1)],
+    edge,shoulders[Math.min(width-1,x+1)]].sort((a,b)=>a-b)[1]);
   const isMatte=index=>{
-    const x=(index%width)/width, y=Math.floor(index/width)/height;
-    // The navy shirt overlaps the matte's colors. Protect the torso silhouette.
-    if(y>=.66+.22*Math.abs(2*x-1)) return false;
+    const x=index%width, y=Math.floor(index/width);
+    if(y>=silhouette[x])return false;
     const p=index*4, r=pixels[p], g=pixels[p+1], b=pixels[p+2];
+    if(y>=height*.53)return r<=19 && g>=12 && g<=32 && b>=31 && b<=59 && b-g>=11;
     return r<=40 && g<=65 && b>=30 && b<=100 && b-r>=12 && g-r>=5;
   };
   let head=0, tail=0;
