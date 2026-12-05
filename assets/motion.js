@@ -58,18 +58,18 @@ function presentSpeech(text) {
   if(!chars.length)return;
   const frames=[{at:0,value:0}];
   let elapsed=0;
-  const vowels={a:.96,e:.74,i:.52,o:.82,u:.62,á:.96,é:.74,í:.52,ó:.82,ú:.62};
-  for(const ch of chars){
+  const vowels={a:.88,e:.65,i:.39,o:.72,u:.49,á:.94,é:.72,í:.46,ó:.79,ú:.56,ü:.49};
+  const unitMs=65;
+  for(const [index,ch] of chars.entries()){
     if(elapsed>=26000)break;
-    if(/[,;:]/.test(ch)){elapsed+=170;frames.push({at:elapsed,value:0});continue;}
-    if(/[.!?…\n]/.test(ch)){elapsed+=310;frames.push({at:elapsed,value:0});continue;}
-    if(/\s/.test(ch)){elapsed+=42;frames.push({at:elapsed,value:0});continue;}
-    const duration=/[aeiouáéíóú]/.test(ch)?78:54;
-    const open=vowels[ch]??(/[bmp]/.test(ch)?.08:.27);
-    frames.push({at:elapsed+duration*.24,value:open});
-    frames.push({at:elapsed+duration*.72,value:open*.72});
-    elapsed+=duration;
-    frames.push({at:elapsed,value:0});
+    const next=chars[index+1];
+    const closed=/[bmp]/.test(ch);
+    const opening=vowels[ch]??(closed?0:/[fsz]/.test(ch)?.20:.29);
+    // Adjacent sounds share a transition instead of returning to rest every letter.
+    const transition=closed||/[bmp]/.test(next??'')?0:opening*.78;
+    frames.push({at:elapsed+unitMs*.42,value:opening});
+    elapsed+=unitMs;
+    frames.push({at:elapsed,value:next?transition:0});
   }
   if(elapsed<=0)return;
   speechFrames=frames;
