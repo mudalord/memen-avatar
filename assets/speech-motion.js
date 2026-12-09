@@ -73,7 +73,7 @@ function presentSpeech(text, tip=false) {
     const plain=sound.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     const shape=vowels[plain]??(/[bmp]/.test(sound)?closed:
       sound==='f'?[.13,.18]:['ch','ll'].includes(sound)?[.28,-.14]:[.22,.12]);
-    const duration=vowels[plain]?90:56;
+    const duration=vowels[plain]?112:60;
     frames.push({at:elapsed+duration*.36,value:shape});
     frames.push({at:elapsed+duration*.82,value:shape});
     elapsed+=duration;
@@ -137,7 +137,7 @@ articulatedPortrait.width=canvas.width;
 articulatedPortrait.height=canvas.height;
 const face=articulatedPortrait.getContext('2d',{alpha:true});
 const jawRows=[252,269,285,305,326,346,364,392];
-const jawTravel=[0,0,9,17,25,25,16,0];
+const jawTravel=[0,0,11,22,32,30,18,0];
 
 function jawWeight(x) {
   return 1-smooth((Math.abs(x-258)-43)/85);
@@ -173,7 +173,7 @@ function articulate(pose, opening, spread) {
     const cornerY=opening*(10-23*spread)*corner;
     const cornerX=opening*28*spread*lateral*corner;
     const upper=opening*openness*4.2;
-    const lower=opening*openness*17;
+    const lower=opening*openness*19;
     const upperEdge=seam-upper+cornerY;
     const lowerEdge=seam+lower+cornerY;
     const destX=x+cornerX;
