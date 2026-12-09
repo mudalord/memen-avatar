@@ -215,7 +215,7 @@ function render(t) {
       256-256*Math.cos(angle)+287*Math.sin(angle)+head*turn+look*eyes*.85,
       287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
         brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
-        mouth*(track==='finish'?-.35:.12)*strength+jaw*speech*1.5);
+        mouth*(track==='finish'?-.35:.12)*strength+jaw*speech*3.1);
     if(y<=270&&y+step>270)mouthTransform=ctx.getTransform();
     ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
     if(lidImage && y>=177 && y<203) {
@@ -235,12 +235,14 @@ function render(t) {
       const seam=269+3.2*(1-lateral*lateral);
       const upper=speech*weight*4.2;
       const lower=speech*weight*14;
+      const corner=4*spread*lateral*smooth(1-Math.abs(lateral));
       const shapeX=x+spread*2.2*lateral*weight;
+      const cornerLift=speech*corner;
       ctx.globalAlpha=weight>.2?1:weight/.2;
       ctx.fillStyle='#291319';
-      ctx.fillRect(shapeX,seam-upper,width+.6,lower+upper+.4);
-      ctx.drawImage(pose,x,seam-17,width,17,shapeX,seam-17,width+.6,17-upper);
-      ctx.drawImage(pose,x,seam,width,27,shapeX,seam+lower,width+.6,27-lower);
+      ctx.fillRect(shapeX,seam-upper+cornerLift,width+.6,lower+upper+.4);
+      ctx.drawImage(pose,x,seam-17,width,17,shapeX,seam-17,width+.6,17-upper+cornerLift);
+      ctx.drawImage(pose,x,seam,width,27,shapeX,seam+lower+cornerLift,width+.6,27-lower-cornerLift);
     }
     ctx.globalAlpha=1;
   }

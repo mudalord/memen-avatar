@@ -6,7 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class MemenAvatar extends StatefulWidget {
-  const MemenAvatar({super.key, required this.mode, required this.onEvent, this.tip = ''});
+  const MemenAvatar({
+    super.key,
+    required this.mode,
+    required this.onEvent,
+    this.tip = '',
+  });
   final String mode;
   final String tip;
   final ValueChanged<String> onEvent;
@@ -48,7 +53,8 @@ class MemenAvatarState extends State<MemenAvatar> {
       );
       await view.setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (r) => r.url.startsWith(
+          onNavigationRequest: (r) =>
+              r.url.startsWith(
                     'file:///android_asset/flutter_assets/packages/memen_avatar/assets/',
                   ) ||
                   r.url == 'about:blank'
@@ -120,17 +126,17 @@ class MemenAvatarState extends State<MemenAvatar> {
 
   @override
   Widget build(BuildContext context) => VisibilityDetector(
-        key: visibilityKey,
-        onVisibilityChanged: (info) {
-          final wasVisible = visible;
-          visible = info.visibleFraction > 0;
-          if (visible == wasVisible) return;
-          _visibility();
-          if (visible) _presentTip();
-        },
-        child: ColoredBox(
-          color: Colors.transparent,
-          child: WebViewWidget(controller: view),
-        ),
-      );
+    key: visibilityKey,
+    onVisibilityChanged: (info) {
+      final wasVisible = visible;
+      visible = info.visibleFraction > 0;
+      if (visible == wasVisible) return;
+      _visibility();
+      if (visible) _presentTip();
+    },
+    child: ColoredBox(
+      color: Colors.transparent,
+      child: WebViewWidget(controller: view),
+    ),
+  );
 }

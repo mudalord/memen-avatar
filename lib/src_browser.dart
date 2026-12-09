@@ -9,7 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
 class MemenAvatar extends StatefulWidget {
-  const MemenAvatar({super.key, required this.mode, required this.onEvent, this.tip = ''});
+  const MemenAvatar({
+    super.key,
+    required this.mode,
+    required this.onEvent,
+    this.tip = '',
+  });
   final String mode;
   final String tip;
   final ValueChanged<String> onEvent;
@@ -23,18 +28,22 @@ class MemenAvatarState extends State<MemenAvatar> {
   bool ready = false, visible = true;
   String? _queuedText;
   final visibilityKey = UniqueKey();
-  Uri get assetUri => Uri.base.resolve(ui_web.assetManager.getAssetUrl(
-        'packages/memen_avatar/assets/portrait.html',
-      ));
+  Uri get assetUri => Uri.base.resolve(
+    ui_web.assetManager.getAssetUrl(
+      'packages/memen_avatar/assets/portrait.html',
+    ),
+  );
   String get origin => assetUri.origin;
-  String get portraitUrl => assetUri.replace(
+  String get portraitUrl => assetUri
+      .replace(
         queryParameters: {'parentOrigin': web.window.location.origin},
         fragment: widget.tip,
-      ).toString();
+      )
+      .toString();
   void command(String name, [Object? arg]) => frame?.contentWindow?.postMessage(
-        jsonEncode([name, arg]).toJS,
-        origin.toJS,
-      );
+    jsonEncode([name, arg]).toJS,
+    origin.toJS,
+  );
   @override
   void initState() {
     super.initState();
@@ -42,7 +51,8 @@ class MemenAvatarState extends State<MemenAvatar> {
       if (!mounted ||
           event.origin != origin ||
           frame?.contentWindow == null ||
-          event.source != frame!.contentWindow) return;
+          event.source != frame!.contentWindow)
+        return;
       final data = event.data;
       if (data == null || !data.typeofEquals('string')) return;
       final s = (data as JSString).toDart;
@@ -100,24 +110,24 @@ class MemenAvatarState extends State<MemenAvatar> {
 
   @override
   Widget build(BuildContext context) => VisibilityDetector(
-        key: visibilityKey,
-        onVisibilityChanged: (info) {
-          final wasVisible = visible;
-          visible = info.visibleFraction > 0;
-          if (!ready || visible == wasVisible) return;
-          command('setVisible', visible);
-        },
-        child: HtmlElementView.fromTagName(
-          tagName: 'iframe',
-          onElementCreated: (Object e) {
-            frame = e as web.HTMLIFrameElement;
-            frame!
-              ..style.border = '0'
-              ..style.width = '100%'
-              ..style.height = '100%'
-              ..setAttribute('allow', 'autoplay')
-              ..src = portraitUrl;
-          },
-        ),
-      );
+    key: visibilityKey,
+    onVisibilityChanged: (info) {
+      final wasVisible = visible;
+      visible = info.visibleFraction > 0;
+      if (!ready || visible == wasVisible) return;
+      command('setVisible', visible);
+    },
+    child: HtmlElementView.fromTagName(
+      tagName: 'iframe',
+      onElementCreated: (Object e) {
+        frame = e as web.HTMLIFrameElement;
+        frame!
+          ..style.border = '0'
+          ..style.width = '100%'
+          ..style.height = '100%'
+          ..setAttribute('allow', 'autoplay')
+          ..src = portraitUrl;
+      },
+    ),
+  );
 }
