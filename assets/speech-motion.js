@@ -137,10 +137,10 @@ articulatedPortrait.width=canvas.width;
 articulatedPortrait.height=canvas.height;
 const face=articulatedPortrait.getContext('2d',{alpha:true});
 const jawRows=[252,269,285,305,326,346,364,392];
-const jawTravel=[0,0,6,12,17,17,11,0];
+const jawTravel=[0,0,9,17,25,25,16,0];
 
 function jawWeight(x) {
-  return 1-smooth((Math.abs(x-258)-60)/68);
+  return 1-smooth((Math.abs(x-258)-43)/85);
 }
 
 function articulate(pose, opening, spread) {
@@ -170,17 +170,17 @@ function articulate(pose, opening, spread) {
     const openness=Math.pow(Math.max(0,edge),1.4);
     const corner=Math.abs(lateral)*smooth(1-Math.abs(lateral));
     const seam=269+3.2*edge;
-    const cornerY=opening*(6-17*spread)*corner;
-    const cornerX=opening*18*spread*lateral*corner;
+    const cornerY=opening*(10-23*spread)*corner;
+    const cornerX=opening*28*spread*lateral*corner;
     const upper=opening*openness*4.2;
-    const lower=opening*openness*14;
+    const lower=opening*openness*17;
     const upperEdge=seam-upper+cornerY;
     const lowerEdge=seam+lower+cornerY;
     const destX=x+cornerX;
     const lipTop=seam-17;
     const lipBottom=seam+27;
     const jawAtLipBottom=opening*jawWeight(x+width/2)*
-      (6+(lipBottom-285)*(12-6)/(305-285));
+      (jawTravel[2]+(lipBottom-jawRows[2])*(jawTravel[3]-jawTravel[2])/(jawRows[3]-jawRows[2]));
     face.globalAlpha=Math.min(1,edge*5);
     face.fillStyle='#291319';
     face.fillRect(destX,upperEdge,width+.65,lowerEdge-upperEdge+.4);
