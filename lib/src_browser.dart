@@ -9,8 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:web/web.dart' as web;
 
 class MemenAvatar extends StatefulWidget {
-  const MemenAvatar({super.key, required this.mode, required this.onEvent});
+  const MemenAvatar({super.key, required this.mode, required this.onEvent, this.tip = ''});
   final String mode;
+  final String tip;
   final ValueChanged<String> onEvent;
   @override
   MemenAvatarState createState() => MemenAvatarState();
@@ -47,6 +48,7 @@ class MemenAvatarState extends State<MemenAvatar> {
         final queued = _queuedText;
         _queuedText = null;
         if (queued != null) presentTextChunk(queued);
+        command('presentTip', widget.tip);
       }
       widget.onEvent(msg);
     }).toJS;
@@ -56,6 +58,7 @@ class MemenAvatarState extends State<MemenAvatar> {
   @override
   void didUpdateWidget(MemenAvatar old) {
     super.didUpdateWidget(old);
+    if (ready && old.tip != widget.tip) command('presentTip', widget.tip);
     if (ready && old.mode != widget.mode) command('setMode', widget.mode);
   }
 
@@ -91,8 +94,11 @@ class MemenAvatarState extends State<MemenAvatar> {
   Widget build(BuildContext context) => VisibilityDetector(
         key: visibilityKey,
         onVisibilityChanged: (info) {
+          final wasVisible = visible;
           visible = info.visibleFraction > 0;
-          if (ready) command('setVisible', visible);
+          if (!ready || visible == wasVisible) return;
+          command('setVisible', visible);
+          if (visible) command('presentTip', widget.tip);
         },
         child: HtmlElementView.fromTagName(
           tagName: 'iframe',

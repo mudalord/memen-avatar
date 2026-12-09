@@ -6,8 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 class MemenAvatar extends StatefulWidget {
-  const MemenAvatar({super.key, required this.mode, required this.onEvent});
+  const MemenAvatar({super.key, required this.mode, required this.onEvent, this.tip = ''});
   final String mode;
+  final String tip;
   final ValueChanged<String> onEvent;
   @override
   MemenAvatarState createState() => MemenAvatarState();
@@ -40,6 +41,7 @@ class MemenAvatarState extends State<MemenAvatar> {
             final queued = _queuedText;
             _queuedText = null;
             if (queued != null) presentTextChunk(queued);
+            _presentTip();
           }
           widget.onEvent(m.message);
         },
@@ -63,6 +65,12 @@ class MemenAvatarState extends State<MemenAvatar> {
   void _visibility() {
     if (ready)
       view.runJavaScript("window.setVisible(" + visible.toString() + ")");
+  }
+
+  void _presentTip() {
+    if (ready && visible) {
+      unawaited(_runJavaScript('window.presentTip(${jsonEncode(widget.tip)})'));
+    }
   }
 
   void setMode() {
@@ -100,6 +108,7 @@ class MemenAvatarState extends State<MemenAvatar> {
   @override
   void didUpdateWidget(MemenAvatar old) {
     super.didUpdateWidget(old);
+    if (widget.tip != old.tip) _presentTip();
     if (widget.mode != old.mode) setMode();
   }
 
@@ -113,8 +122,11 @@ class MemenAvatarState extends State<MemenAvatar> {
   Widget build(BuildContext context) => VisibilityDetector(
         key: visibilityKey,
         onVisibilityChanged: (info) {
+          final wasVisible = visible;
           visible = info.visibleFraction > 0;
+          if (visible == wasVisible) return;
           _visibility();
+          if (visible) _presentTip();
         },
         child: ColoredBox(
           color: Colors.transparent,

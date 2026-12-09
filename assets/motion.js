@@ -17,7 +17,7 @@ let blinkStart=-1000, blinkLength=160, nextLook=0, look=0, targetLook=0;
 let nextPose=0, tilt=0, targetTilt=0, turn=0, targetTurn=0, shoulder=0;
 let breathPhase=0, breathPeriod=4800, onset=0, postureStart=0, postureIndex=0;
 let nextSmile=random(14000,26000), smileUntil=0;
-let speechFrames=[], speechStarted=0, speechFrameIndex=0;
+let speechFrames=[], speechStarted=0, speechFrameIndex=0, speakingTip=false;
 
 // The approved portrait artwork has a navy matte baked into the WebP frames.
 // Remove only the edge-connected navy region; all portrait RGB pixels remain intact.
@@ -51,10 +51,11 @@ function transparentBackdrop(source) {
 }
 
 function stopSpeech() {
-  speechFrames=[]; speechFrameIndex=0; speechStarted=clock;
+  speechFrames=[]; speechFrameIndex=0; speechStarted=clock; speakingTip=false;
 }
 
-function presentSpeech(text) {
+function presentSpeech(text, tip=false) {
+  if (!visible || (!tip && speakingTip)) return;
   stopSpeech();
   const sounds=String(text||'').toLocaleLowerCase('es').normalize('NFC')
     .match(/ch|ll|rr|[a-zñáéíóúü]|[^a-zñáéíóúü]/gu) || [];
@@ -65,8 +66,8 @@ function presentSpeech(text) {
   let elapsed=0;
   for(const sound of sounds){
     if(elapsed>=26000)break;
-    if(/[.!?…\n]/.test(sound)){elapsed+=270;frames.push({at:elapsed,value:closed});continue;}
-    if(/[,;:]/.test(sound)){elapsed+=145;frames.push({at:elapsed,value:closed});continue;}
+    if(/[.!?…\n]/.test(sound)){frames.push({at:elapsed+35,value:closed});elapsed+=270;frames.push({at:elapsed,value:closed});continue;}
+    if(/[,;:]/.test(sound)){frames.push({at:elapsed+25,value:closed});elapsed+=145;frames.push({at:elapsed,value:closed});continue;}
     if(/\s/.test(sound)){elapsed+=34;frames.push({at:elapsed,value:closed});continue;}
     const plain=sound.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
     const shape=vowels[plain]??(/[bmp]/.test(sound)?closed:
@@ -79,13 +80,15 @@ function presentSpeech(text) {
   elapsed+=65;
   frames.push({at:elapsed,value:closed});
   if(elapsed<=0)return;
+  speakingTip=tip;
   speechFrames=frames;
   speechStarted=clock;
   speechFrameIndex=0;
 }
 
 window.presentTextChunk=presentSpeech;
-window.stopTextSpeech=stopSpeech;
+window.presentTip=text=>presentSpeech(text,true);
+window.stopTextSpeech=()=>{if(!speakingTip)stopSpeech();};
 function notify(msg) {
   if (window.MemenEvent?.postMessage) window.MemenEvent.postMessage(msg);
   else if (parent!==window) parent.postMessage('memenAvatar/'+msg,location.origin);
@@ -112,6 +115,7 @@ window.addEventListener('message', e=>{
     if(command==='setMode') window.setMode(value);
     if(command==='setVisible') window.setVisible(value);
     if(command==='presentTextChunk') window.presentTextChunk(value);
+    if(command==='presentTip') window.presentTip(value);
     if(command==='stopTextSpeech') window.stopTextSpeech();
   } catch {}
 });
@@ -198,15 +202,15 @@ function render(t) {
     const chest=smooth((y-302)/92)*(1-smooth((y-450)/50));
     const eyes=Math.exp(-Math.pow((y-190)/7,2));
     const brow=Math.exp(-Math.pow((y-174)/9,2));
-    const mouth=Math.exp(-Math.pow((y-252)/11,2));
-    const jaw=smooth((y-251)/19)*(1-smooth((y-277)/34));
+    const mouth=Math.exp(-Math.pow((y-270)/11,2));
+    const jaw=smooth((y-270)/20)*(1-smooth((y-304)/37));
     const angle=tilt*Math.PI/180*head;
     ctx.setTransform(Math.cos(angle),Math.sin(angle),-Math.sin(angle),Math.cos(angle),
       256-256*Math.cos(angle)+287*Math.sin(angle)+head*turn+look*eyes*.85,
       287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
         brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
         mouth*(track==='finish'?-.35:.12)*strength+jaw*speech*1.5);
-    if(y<=252&&y+step>252)mouthTransform=ctx.getTransform();
+    if(y<=270&&y+step>270)mouthTransform=ctx.getTransform();
     ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
     if(lidImage && y>=177 && y<203) {
       ctx.drawImage(lidImage,180,y,152,step,180,y,152,step+.55);
@@ -214,12 +218,24 @@ function render(t) {
   }
   if(speech>0.025&&mouthTransform){
     ctx.setTransform(mouthTransform);
-    const open=speech*2.65;
-    ctx.globalAlpha=Math.min(.67,speech*.84);
-    ctx.fillStyle='#30171b';
-    ctx.beginPath();
-    ctx.ellipse(256,252.5+speech*.35,7.2*(1+spread*.32),open,0,0,Math.PI*2);
-    ctx.fill();
+    // The lip seam is at about (260, 269) in the approved 512 px portrait.
+    // Open along that seam and taper the deformation into the existing cheeks.
+    const width=2;
+    const center=260;
+    const half=34;
+    for(let x=center-half;x<center+half;x+=width){
+      const lateral=(x+width/2-center)/half;
+      const weight=Math.pow(Math.max(0,1-lateral*lateral),1.4);
+      const seam=269+3.2*(1-lateral*lateral);
+      const upper=speech*weight*3.3;
+      const lower=speech*weight*10.5;
+      const shapeX=x+spread*2.2*lateral*weight;
+      ctx.globalAlpha=weight>.2?1:weight/.2;
+      ctx.fillStyle='#291319';
+      ctx.fillRect(shapeX,seam-upper,width+.6,lower+upper+.4);
+      ctx.drawImage(pose,x,seam-17,width,17,shapeX,seam-17,width+.6,17-upper);
+      ctx.drawImage(pose,x,seam,width,27,shapeX,seam+lower,width+.6,27-lower);
+    }
     ctx.globalAlpha=1;
   }
   ctx.resetTransform();
