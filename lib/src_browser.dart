@@ -23,7 +23,10 @@ class MemenAvatarState extends State<MemenAvatar> {
   bool ready = false, visible = true;
   String? _queuedText;
   final visibilityKey = UniqueKey();
-  String get origin => web.window.location.origin;
+  Uri get assetUri => Uri.base.resolve(ui_web.assetManager.getAssetUrl(
+        'packages/memen_avatar/assets/index.html',
+      ));
+  String get origin => assetUri.origin;
   void command(String name, [Object? arg]) => frame?.contentWindow?.postMessage(
         jsonEncode([name, arg]).toJS,
         origin.toJS,
@@ -58,7 +61,7 @@ class MemenAvatarState extends State<MemenAvatar> {
   @override
   void didUpdateWidget(MemenAvatar old) {
     super.didUpdateWidget(old);
-    if (ready && old.tip != widget.tip) command('presentTip', widget.tip);
+    if (old.tip != widget.tip) command('presentTip', widget.tip);
     if (ready && old.mode != widget.mode) command('setMode', widget.mode);
   }
 
@@ -109,9 +112,16 @@ class MemenAvatarState extends State<MemenAvatar> {
               ..style.width = '100%'
               ..style.height = '100%'
               ..setAttribute('allow', 'autoplay')
-              ..src = ui_web.assetManager.getAssetUrl(
-                'packages/memen_avatar/assets/index.html',
-              );
+              ..onload = ((web.Event event) {
+                if (!mounted) return;
+                command('setVisible', visible);
+                command('setMode', widget.mode);
+                command('presentTip', widget.tip);
+              }).toJS
+              ..src = assetUri.replace(queryParameters: {
+                'motion': 'tip-visemes-2',
+                'parentOrigin': web.window.location.origin,
+              }).toString();
           },
         ),
       );

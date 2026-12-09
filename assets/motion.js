@@ -1,5 +1,6 @@
 // The approved portrait is rendered as a single surface. All times are milliseconds.
 const canvas = document.querySelector('canvas');
+const parentOrigin=new URLSearchParams(location.search).get('parentOrigin')||location.origin;
 const ctx = canvas.getContext('2d', {alpha:true});
 const images = new Map();
 const random = (a,b) => a + Math.random()*(b-a);
@@ -91,7 +92,7 @@ window.presentTip=text=>presentSpeech(text,true);
 window.stopTextSpeech=()=>{if(!speakingTip)stopSpeech();};
 function notify(msg) {
   if (window.MemenEvent?.postMessage) window.MemenEvent.postMessage(msg);
-  else if (parent!==window) parent.postMessage('memenAvatar/'+msg,location.origin);
+  else if (parent!==window) parent.postMessage('memenAvatar/'+msg,parentOrigin);
 }
 window.setMode = value => {
   if (Object.hasOwn(modes,value) && value!==mode) {
@@ -109,7 +110,7 @@ window.setVisible = value => {
   schedule();
 };
 window.addEventListener('message', e=>{
-  if(e.origin!==location.origin || e.source!==parent || typeof e.data!=='string') return;
+  if(e.origin!==parentOrigin || e.source!==parent || typeof e.data!=='string') return;
   try {
     const [command,value]=JSON.parse(e.data);
     if(command==='setMode') window.setMode(value);
