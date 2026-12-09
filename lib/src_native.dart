@@ -56,7 +56,7 @@ class MemenAvatarState extends State<MemenAvatar> {
               : NavigationDecision.prevent,
         ),
       );
-      await view.loadFlutterAsset('packages/memen_avatar/assets/index.html');
+      await view.loadFlutterAsset('packages/memen_avatar/assets/portrait.html');
     } catch (e) {
       if (mounted) widget.onEvent('error:$e');
     }

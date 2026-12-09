@@ -24,9 +24,13 @@ class MemenAvatarState extends State<MemenAvatar> {
   String? _queuedText;
   final visibilityKey = UniqueKey();
   Uri get assetUri => Uri.base.resolve(ui_web.assetManager.getAssetUrl(
-        'packages/memen_avatar/assets/index.html',
+        'packages/memen_avatar/assets/portrait.html',
       ));
   String get origin => assetUri.origin;
+  String get portraitUrl => assetUri.replace(
+        queryParameters: {'parentOrigin': web.window.location.origin},
+        fragment: widget.tip,
+      ).toString();
   void command(String name, [Object? arg]) => frame?.contentWindow?.postMessage(
         jsonEncode([name, arg]).toJS,
         origin.toJS,
@@ -51,7 +55,6 @@ class MemenAvatarState extends State<MemenAvatar> {
         final queued = _queuedText;
         _queuedText = null;
         if (queued != null) presentTextChunk(queued);
-        command('presentTip', widget.tip);
       }
       widget.onEvent(msg);
     }).toJS;
@@ -61,7 +64,9 @@ class MemenAvatarState extends State<MemenAvatar> {
   @override
   void didUpdateWidget(MemenAvatar old) {
     super.didUpdateWidget(old);
-    if (old.tip != widget.tip) command('presentTip', widget.tip);
+    if (old.tip != widget.tip) {
+      frame?.src = portraitUrl;
+    }
     if (ready && old.mode != widget.mode) command('setMode', widget.mode);
   }
 
@@ -101,7 +106,6 @@ class MemenAvatarState extends State<MemenAvatar> {
           visible = info.visibleFraction > 0;
           if (!ready || visible == wasVisible) return;
           command('setVisible', visible);
-          if (visible) command('presentTip', widget.tip);
         },
         child: HtmlElementView.fromTagName(
           tagName: 'iframe',
@@ -112,16 +116,7 @@ class MemenAvatarState extends State<MemenAvatar> {
               ..style.width = '100%'
               ..style.height = '100%'
               ..setAttribute('allow', 'autoplay')
-              ..onload = ((web.Event event) {
-                if (!mounted) return;
-                command('setVisible', visible);
-                command('setMode', widget.mode);
-                command('presentTip', widget.tip);
-              }).toJS
-              ..src = assetUri.replace(queryParameters: {
-                'motion': 'tip-visemes-2',
-                'parentOrigin': web.window.location.origin,
-              }).toString();
+              ..src = portraitUrl;
           },
         ),
       );
