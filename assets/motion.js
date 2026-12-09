@@ -8,11 +8,13 @@ const smooth = x => { x=clamp(x); return x*x*(3-2*x); };
 const modes = {
   esperando:['breath',.45], atencion:['attention',.65], escucha:['listen',.75],
   analizando:['think',.8], redactando:['write',.6], comprension:['nod',.92],
-  resultados:['finish',.75], finalizando:['finish',.65], error:['think',.38]
+  resultados:['nod',.52], finalizando:['finish',.65], celebrando:['finish',.82],
+  procesando:['write',.45], error:['think',.38]
 };
 let mode='esperando', track='breath', strength=0, visible=true, inView=true, ready=false;
 let raf=0, last=0, clock=0, interval=1000/30, frameCost=0, nextBlink=random(3000,7000);
-let blinkStart=-1000, nextLook=0, look=0, targetLook=0, nextPose=0, tilt=0, targetTilt=0;
+let blinkStart=-1000, blinkLength=160, nextLook=0, look=0, targetLook=0;
+let nextPose=0, tilt=0, targetTilt=0, turn=0, targetTurn=0, shoulder=0;
 let breathPhase=0, breathPeriod=4800, onset=0, postureStart=0, postureIndex=0;
 let nextSmile=random(14000,26000), smileUntil=0;
 let speechFrames=[], speechStarted=0, speechFrameIndex=0;
@@ -54,23 +56,28 @@ function stopSpeech() {
 
 function presentSpeech(text) {
   stopSpeech();
-  const chars=Array.from(String(text||'').toLocaleLowerCase('es'));
-  if(!chars.length)return;
-  const frames=[{at:0,value:0}];
+  const sounds=String(text||'').toLocaleLowerCase('es').normalize('NFC')
+    .match(/ch|ll|rr|[a-zñáéíóúü]|[^a-zñáéíóúü]/gu) || [];
+  if(!sounds.length)return;
+  const closed=[0,0];
+  const vowels={a:[.90,.24],e:[.51,.38],i:[.35,.48],o:[.56,-.35],u:[.38,-.5]};
+  const frames=[{at:0,value:closed}];
   let elapsed=0;
-  const vowels={a:.96,e:.74,i:.52,o:.82,u:.62,á:.96,é:.74,í:.52,ó:.82,ú:.62};
-  for(const ch of chars){
+  for(const sound of sounds){
     if(elapsed>=26000)break;
-    if(/[,;:]/.test(ch)){elapsed+=170;frames.push({at:elapsed,value:0});continue;}
-    if(/[.!?…\n]/.test(ch)){elapsed+=310;frames.push({at:elapsed,value:0});continue;}
-    if(/\s/.test(ch)){elapsed+=42;frames.push({at:elapsed,value:0});continue;}
-    const duration=/[aeiouáéíóú]/.test(ch)?78:54;
-    const open=vowels[ch]??(/[bmp]/.test(ch)?.08:.27);
-    frames.push({at:elapsed+duration*.24,value:open});
-    frames.push({at:elapsed+duration*.72,value:open*.72});
+    if(/[.!?…\n]/.test(sound)){elapsed+=270;frames.push({at:elapsed,value:closed});continue;}
+    if(/[,;:]/.test(sound)){elapsed+=145;frames.push({at:elapsed,value:closed});continue;}
+    if(/\s/.test(sound)){elapsed+=34;frames.push({at:elapsed,value:closed});continue;}
+    const plain=sound.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const shape=vowels[plain]??(/[bmp]/.test(sound)?closed:
+      sound==='f'?[.13,.18]:['ch','ll'].includes(sound)?[.28,-.14]:[.22,.12]);
+    const duration=vowels[plain]?90:56;
+    frames.push({at:elapsed+duration*.36,value:shape});
+    frames.push({at:elapsed+duration*.82,value:shape});
     elapsed+=duration;
-    frames.push({at:elapsed,value:0});
   }
+  elapsed+=65;
+  frames.push({at:elapsed,value:closed});
   if(elapsed<=0)return;
   speechFrames=frames;
   speechStarted=clock;
@@ -120,31 +127,48 @@ function render(t) {
   const start=performance.now(), dt=Math.min(80,elapsed);
   last=t; clock+=dt;
   while(speechFrameIndex<speechFrames.length && speechFrames[speechFrameIndex].at<=clock-speechStarted)speechFrameIndex++;
-  let speech=0;
+  let speech=0, spread=0;
   if(speechFrames.length&&speechFrameIndex>0){
     const a=speechFrames[speechFrameIndex-1],b=speechFrames[speechFrameIndex];
-    if(b){const span=Math.max(1,b.at-a.at),p=clamp((clock-speechStarted-a.at)/span);speech=a.value+(b.value-a.value)*smooth(p);}
+    if(b){
+      const p=smooth((clock-speechStarted-a.at)/Math.max(1,b.at-a.at));
+      speech=a.value[0]+(b.value[0]-a.value[0])*p;
+      spread=a.value[1]+(b.value[1]-a.value[1])*p;
+    }
     else stopSpeech();
   }
   const easing=1-Math.exp(-dt/330);
   if(clock>=nextLook) {
-    targetLook=mode==='analizando'?random(.45,.95):random(-.55,.55);
-    nextLook=clock+random(1200,3400);
+    const reflect=mode==='analizando'||mode==='procesando';
+    const away=Math.random()<(reflect?.50:.18);
+    targetLook=away?Math.sign(targetTurn||random(-1,1))*random(.35,reflect?.90:.66):random(-.14,.14);
+    nextLook=clock+(away?random(490,1050):random(1750,4850));
   }
   if(clock>=nextPose) {
-    targetTilt=(Math.random()<.5?-1:1)*random(1,mode==='esperando'?2:4);
+    const side=Math.random()<.5?-1:1;
+    targetTilt=side*random(.20,mode==='esperando'?1.35:2.5);
+    targetTurn=side*random(.4,2.1);
     nextPose=clock+random(2200,5200);
     postureStart=clock;
     postureIndex=Math.floor(random(0,capturedPosture.length-65));
   }
-  if(clock>=nextBlink) {blinkStart=clock; nextBlink=clock+random(3000,7000);}
+  if(clock>=nextBlink) {
+    blinkStart=clock; blinkLength=random(135,195);
+    nextBlink=clock+(Math.random()<.065?random(240,360):random(2750,7400));
+  }
   if(clock>=nextSmile) {smileUntil=clock+1800; nextSmile=clock+random(18000,36000);}
-  look+=(targetLook-look)*(1-Math.exp(-dt/180)); tilt+=(targetTilt-tilt)*easing;
+  look+=(targetLook-look)*(1-Math.exp(-dt/115));
+  tilt+=(targetTilt-tilt)*easing;
+  turn+=(targetTurn-turn)*(1-Math.exp(-dt/530));
   breathPhase+=dt/breathPeriod;
   if(breathPhase>=1){breathPhase%=1; breathPeriod=random(3800,5700);}
   const lift=(1-Math.cos(2*Math.PI*breathPhase))/2;
   let [desired,level]=modes[mode];
-  if(mode==='esperando' && clock<smileUntil) {desired='finish';level=.35;}
+  if(mode==='celebrando') level*=1-smooth((clock-onset-900)/1500);
+  else if(speechFrames.length&&mode!=='escucha') {desired='attention';level=.33;}
+  else if(mode==='esperando' && clock<smileUntil){
+    desired='finish';level=.35*Math.sin(Math.PI*clamp((smileUntil-clock)/1800));
+  }
   if(mode==='comprension') level*=Math.sin(Math.PI*clamp((clock-onset)/1250));
   if(mode==='escucha' && (clock-postureStart)<900) level*=.72+.28*Math.sin(Math.PI*(clock-postureStart)/900);
   if(desired==='breath') level*=lift;
@@ -152,13 +176,17 @@ function render(t) {
   strength+=((track===desired?level:0)-strength)*easing;
   if(track!==desired && strength<.075){track=desired;strength=0;}
   const index=Math.round(strength*6), pose=images.get(index?track+index:'neutral');
-  const blinkAge=clock-blinkStart, blink=blinkAge<190?Math.sin(Math.PI*blinkAge/190):0;
+  const blinkAge=(clock-blinkStart)/blinkLength;
+  const blink=blinkAge<.35?smooth(blinkAge/.35):1-smooth((blinkAge-.35)/.65);
   const lid=Math.round(6*Math.max(0,blink));
   const lidImage=lid?images.get('blink'+lid):null;
   let mouthTransform=null;
   const p=(clock-postureStart)/100, k=postureIndex+Math.floor(p);
   const sample=capturedPosture[k], next=capturedPosture[k+1];
-  const shoulder=(sample[2]+(next[2]-sample[2])*smooth(p%1)-capturedPosture[postureIndex][2])* .36;
+  if(sample&&next){
+    const posture=(sample[2]+(next[2]-sample[2])*smooth(p%1)-capturedPosture[postureIndex][2])*.36;
+    shoulder+=(posture-shoulder)*(1-Math.exp(-dt/280));
+  }
   ctx.setTransform(1,0,0,1,0,0);
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(pose,0,0);
@@ -171,12 +199,13 @@ function render(t) {
     const eyes=Math.exp(-Math.pow((y-190)/7,2));
     const brow=Math.exp(-Math.pow((y-174)/9,2));
     const mouth=Math.exp(-Math.pow((y-252)/11,2));
+    const jaw=smooth((y-251)/19)*(1-smooth((y-277)/34));
     const angle=tilt*Math.PI/180*head;
     ctx.setTransform(Math.cos(angle),Math.sin(angle),-Math.sin(angle),Math.cos(angle),
-      256-256*Math.cos(angle)+287*Math.sin(angle)+look*eyes*.8,
+      256-256*Math.cos(angle)+287*Math.sin(angle)+head*turn+look*eyes*.85,
       287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
         brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
-        mouth*(track==='finish'?-.35:.12)*strength);
+        mouth*(track==='finish'?-.35:.12)*strength+jaw*speech*1.5);
     if(y<=252&&y+step>252)mouthTransform=ctx.getTransform();
     ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
     if(lidImage && y>=177 && y<203) {
@@ -185,11 +214,11 @@ function render(t) {
   }
   if(speech>0.025&&mouthTransform){
     ctx.setTransform(mouthTransform);
-    const open=Math.min(3.4,0.25+speech*3.15);
-    ctx.globalAlpha=Math.min(.72,.18+speech*.5);
+    const open=speech*2.65;
+    ctx.globalAlpha=Math.min(.67,speech*.84);
     ctx.fillStyle='#30171b';
     ctx.beginPath();
-    ctx.ellipse(256,253,7.2,open,0,0,Math.PI*2);
+    ctx.ellipse(256,252.5+speech*.35,7.2*(1+spread*.32),open,0,0,Math.PI*2);
     ctx.fill();
     ctx.globalAlpha=1;
   }
