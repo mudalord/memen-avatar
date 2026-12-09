@@ -130,6 +130,68 @@ window.addEventListener('hashchange',showBrowserTip);
 if ('IntersectionObserver' in window) new IntersectionObserver(entries=>{
   inView=entries[0].isIntersecting; schedule();
 }).observe(canvas);
+// Deform the approved portrait before applying head motion so the jaw and
+// lips travel together. All coordinates refer to the 512 px source image.
+const articulatedPortrait=document.createElement('canvas');
+articulatedPortrait.width=canvas.width;
+articulatedPortrait.height=canvas.height;
+const face=articulatedPortrait.getContext('2d',{alpha:true});
+const jawRows=[252,269,285,305,326,346,364,392];
+const jawTravel=[0,0,6,12,17,17,11,0];
+
+function jawWeight(x) {
+  return 1-smooth((Math.abs(x-258)-60)/68);
+}
+
+function articulate(pose, opening, spread) {
+  if(opening<=.01)return pose;
+  face.clearRect(0,0,canvas.width,canvas.height);
+  face.drawImage(pose,0,0);
+  const left=130,right=386,step=8;
+  const top=jawRows[0],bottom=jawRows.at(-1);
+  face.clearRect(left,top,right-left,bottom-top);
+  for(let x=left;x<right;x+=step){
+    const weight=opening*jawWeight(x+step/2);
+    for(let i=1;i<jawRows.length;i++){
+      const sourceTop=jawRows[i-1],sourceBottom=jawRows[i];
+      const movedTop=sourceTop+jawTravel[i-1]*weight;
+      const movedBottom=sourceBottom+jawTravel[i]*weight;
+      face.drawImage(pose,x,sourceTop,step,sourceBottom-sourceTop,
+        x,movedTop,step,movedBottom-movedTop);
+    }
+  }
+
+  // The same opening lowers the lip seam and the chin. The vowel shape
+  // brings both corners in or out and lets them move vertically together.
+  const center=260,half=34,width=2;
+  for(let x=center-half;x<center+half;x+=width){
+    const lateral=(x+width/2-center)/half;
+    const edge=1-lateral*lateral;
+    const openness=Math.pow(Math.max(0,edge),1.4);
+    const corner=Math.abs(lateral)*smooth(1-Math.abs(lateral));
+    const seam=269+3.2*edge;
+    const cornerY=opening*(6-17*spread)*corner;
+    const cornerX=opening*18*spread*lateral*corner;
+    const upper=opening*openness*4.2;
+    const lower=opening*openness*14;
+    const upperEdge=seam-upper+cornerY;
+    const lowerEdge=seam+lower+cornerY;
+    const destX=x+cornerX;
+    const lipTop=seam-17;
+    const lipBottom=seam+27;
+    const jawAtLipBottom=opening*jawWeight(x+width/2)*
+      (6+(lipBottom-285)*(12-6)/(305-285));
+    face.globalAlpha=Math.min(1,edge*5);
+    face.fillStyle='#291319';
+    face.fillRect(destX,upperEdge,width+.65,lowerEdge-upperEdge+.4);
+    face.drawImage(pose,x,lipTop,width,17,destX,lipTop,width+.65,upperEdge-lipTop);
+    face.drawImage(pose,x,seam,width,27,destX,lowerEdge,width+.65,
+      lipBottom+jawAtLipBottom-lowerEdge);
+  }
+  face.globalAlpha=1;
+  return articulatedPortrait;
+}
+
 function render(t) {
   raf=requestAnimationFrame(render);
   const elapsed=last?t-last:interval;
@@ -190,7 +252,7 @@ function render(t) {
   const blink=blinkAge<.35?smooth(blinkAge/.35):1-smooth((blinkAge-.35)/.65);
   const lid=Math.round(6*Math.max(0,blink));
   const lidImage=lid?images.get('blink'+lid):null;
-  let mouthTransform=null;
+  const surface=articulate(pose,speech,spread);
   const p=(clock-postureStart)/100, k=postureIndex+Math.floor(p);
   const sample=capturedPosture[k], next=capturedPosture[k+1];
   if(sample&&next){
@@ -199,7 +261,7 @@ function render(t) {
   }
   ctx.setTransform(1,0,0,1,0,0);
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(pose,0,0);
+  ctx.drawImage(surface,0,0);
   // Small displacements taper to zero at anatomical boundaries. The scanlines
   // sample each region once. Eyelids use the original artist-rendered frames.
   const step=interval>40?4:2;
@@ -209,42 +271,16 @@ function render(t) {
     const eyes=Math.exp(-Math.pow((y-190)/7,2));
     const brow=Math.exp(-Math.pow((y-174)/9,2));
     const mouth=Math.exp(-Math.pow((y-270)/11,2));
-    const jaw=smooth((y-270)/20)*(1-smooth((y-304)/37));
     const angle=tilt*Math.PI/180*head;
     ctx.setTransform(Math.cos(angle),Math.sin(angle),-Math.sin(angle),Math.cos(angle),
       256-256*Math.cos(angle)+287*Math.sin(angle)+head*turn+look*eyes*.85,
       287-256*Math.sin(angle)-287*Math.cos(angle)-lift*chest*1.4+shoulder*chest+
         brow*(mode==='error'?.46:mode==='analizando'?.32:0)*strength+
-        mouth*(track==='finish'?-.35:.12)*strength+jaw*speech*3.1);
-    if(y<=270&&y+step>270)mouthTransform=ctx.getTransform();
-    ctx.drawImage(pose,0,y,512,step,0,y,512,step+.55);
+        mouth*(track==='finish'?-.35:.12)*strength);
+    ctx.drawImage(surface,0,y,512,step,0,y,512,step+.55);
     if(lidImage && y>=177 && y<203) {
       ctx.drawImage(lidImage,180,y,152,step,180,y,152,step+.55);
     }
-  }
-  if(speech>0.025&&mouthTransform){
-    ctx.setTransform(mouthTransform);
-    // The lip seam is at about (260, 269) in the approved 512 px portrait.
-    // Open along that seam and taper the deformation into the existing cheeks.
-    const width=2;
-    const center=260;
-    const half=34;
-    for(let x=center-half;x<center+half;x+=width){
-      const lateral=(x+width/2-center)/half;
-      const weight=Math.pow(Math.max(0,1-lateral*lateral),1.4);
-      const seam=269+3.2*(1-lateral*lateral);
-      const upper=speech*weight*4.2;
-      const lower=speech*weight*14;
-      const corner=4*spread*lateral*smooth(1-Math.abs(lateral));
-      const shapeX=x+spread*2.2*lateral*weight;
-      const cornerLift=speech*corner;
-      ctx.globalAlpha=weight>.2?1:weight/.2;
-      ctx.fillStyle='#291319';
-      ctx.fillRect(shapeX,seam-upper+cornerLift,width+.6,lower+upper+.4);
-      ctx.drawImage(pose,x,seam-17,width,17,shapeX,seam-17,width+.6,17-upper+cornerLift);
-      ctx.drawImage(pose,x,seam,width,27,shapeX,seam+lower+cornerLift,width+.6,27-lower-cornerLift);
-    }
-    ctx.globalAlpha=1;
   }
   ctx.resetTransform();
   frameCost=.94*frameCost+.06*(performance.now()-start);
